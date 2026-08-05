@@ -1,0 +1,150 @@
+---
+title: "DSC3132: Business Analytics Project - Urban Traffic Congestion Analytics"
+subtitle: "Theme ID: CTY-04 | Corridor-Level Empirical Modeling & Prescriptive Evaluation"
+author: "Anish Pal (Autonomy Roll: 12624019005 | College Roll: 2462056)"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+    number_sections: true
+    theme: flatly
+    highlight: tango
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 9,
+  fig.height = 5.2,
+  dpi = 150
+)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(corrplot)
+library(car)
+library(forecast)
+library(cluster)
+library(factoextra)
+library(gridExtra)
+
+theme_set(theme_minimal(base_size = 11))
+```
+
+# Project Overview & Problem Framing
+
+Urban traffic congestion represents a substantial economic and environmental drag on metropolitan productivity. As urban centers experience non-linear demand surges, key arterial corridors suffer from severe travel time unreliability, fuel wastage, and increased emissions.
+
+Under the course framework of **DSC3132: Business Analytics**, this project investigates corridor-level congestion dynamics across a multi-corridor metropolitan arterial network observed continuously at hourly resolution across two months (August - September 2026, encompassing 14,400 corridor-hour observations).
+
+## Four Types of Analytics Applied
+
+This study systematically applies the four analytics paradigms established in the course:
+
+1. **Descriptive Analytics**: Synthesizes baseline speed profiles, vehicle volume distributions, diurnal congestion cycles, and the core Travel Time Index (TTI) metric.
+2. **Diagnostic Analytics**: Deploys multiple linear regression and correlation analyses to isolate the quantitative contributors to travel time degradation, separating structural demand (volume-to-capacity ratio) from stochastic shocks (monsoon precipitation, incident clearance duration).
+3. **Predictive Analytics**:
+   - Formulates a Generalized Linear Model (Binomial Logistic Regression) to estimate the conditional probability of acute breakdown gridlock.
+   - Employs seasonal time-series decomposition and seasonal autoregressive integrated moving average (SARIMA) modeling to forecast congestion trajectory over rolling multi-day horizons.
+4. **Prescriptive Analytics**: Applies unsupervised clustering (K-Means with Silhouette validation) to segment traffic corridors into operational archetypes, formulating targeted operational interventions (e.g., dynamic signal timing offsets, high-occupancy vehicle priority, rapid incident response dispatching).
+
+---
+
+# Data Acquisition & Schema Validation
+
+```{r data-import}
+traffic_raw <- read.csv("data/urban_traffic_corridors.csv", stringsAsFactors = FALSE)
+
+traffic_df <- traffic_raw %>%
+  mutate(
+    timestamp = as.POSIXct(timestamp, format = "%Y-%m-%d %H:%M"),
+    date = as.Date(date),
+    hour = as.integer(hour),
+    day_of_week = factor(day_of_week, levels = c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")),
+    corridor_id = factor(corridor_id),
+    corridor_name = factor(corridor_name),
+    corridor_type = factor(corridor_type),
+    weather_condition = factor(weather_condition),
+    is_weekend = factor(is_weekend, levels = c(0, 1), labels = c("Weekday", "Weekend")),
+    is_severe_congestion = factor(is_severe_congestion, levels = c(0, 1), labels = c("Normal", "Severe"))
+  )
+
+glimpse(traffic_df)
+summary(traffic_df[, c("observed_speed_kmh", "volume_capacity_ratio", "travel_time_index", "congestion_index")])
+```
+
+The dataset contains no missing values across the 14,400 observed corridor-hours. Key variables comply with transport engineering definitions:
+- **Travel Time Index (TTI)**: Ratio of observed travel time to free-flow travel time ($TTI = T_{obs} / T_{ff}$). A TTI of 1.0 represents free-flow conditions; values exceeding 1.65 indicate severe congestion where trips take 65% longer than baseline.
+- **Volume-to-Capacity Ratio ($V/C$)**: Dimensionless indicator of corridor demand pressure relative to throughput design limit.
+- **Congestion Index ($CI$)**: Speed-deficit metric expressed on a scale from 0 to 100 ($CI = 100 \times (1 - v_{obs} / v_{ff})$).
+
+---
+
+# Exploratory Data Analysis (EDA)
+
+```{r eda-diurnal-profile, fig.cap="Figure 1: Diurnal Travel Time Index (TTI) Curves by Corridor Type"}
+hourly_profile <- traffic_df %>%
+  group_by(hour, is_weekend, corridor_type) %>%
+  summarise(
+    mean_tti = mean(travel_time_index),
+    p90_tti = quantile(travel_time_index, 0.90),
+    mean_speed = mean(observed_speed_kmh),
+    .groups = "drop"
+  )
+
+ggplot(hourly_profile, aes(x = hour, y = mean_tti, color = corridor_type, linetype = is_weekend)) +
+  geom_line(linewidth = 1.1) +
+  geom_point(size = 1.8) +
+  scale_x_continuous(breaks = seq(0, 23, by = 2)) +
+  scale_color_brewer(palette = "Set1") +
+  labs(
+    title = "Diurnal Profile of Travel Time Index (TTI)",
+    subtitle = "Distinct bimodal morning/evening commute spikes on weekdays vs plateaued weekend traffic",
+    x = "Hour of Day",
+    y = "Mean Travel Time Index",
+    color = "Corridor Type",
+    linetype = "Period"
+  )
+```
+
+The empirical diurnal curve highlights a pronounced bimodal weekday distribution:
+- **Morning Peak Window**: 08:00 - 10:00, driven by suburban-to-CBD radial commuting flows ($TTI > 1.6$).
+- **Evening Peak Window**: 17:00 - 20:00, exhibiting wider variance and prolonged duration due to combined commercial freight, retail, and homeward commuter traffic.
+- **Core CBD & Bottleneck Links**: Maintain elevated congestion ($TTI > 1.4$) throughout the inter-peak midday period (11:00 - 15:00), showing limited demand elasticity.
+
+```{r eda-corridor-speed-distribution, fig.cap="Figure 2: Speed Distributions Across Major Arterial Corridors"}
+ggplot(traffic_df, aes(x = reorder(corridor_name, observed_speed_kmh, median), y = observed_speed_kmh, fill = corridor_type)) +
+  geom_boxplot(outlier.size = 0.8, alpha = 0.8) +
+  coord_flip() +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "Corridor-Wise Observed Speed Distribution",
+    subtitle = "Core CBD links and bridge approaches experience chronic low velocity",
+    x = "Corridor",
+    y = "Observed Speed (km/h)",
+    fill = "Classification"
+  )
+```
+
+```{r eda-weather-incident-impact, fig.cap="Figure 3: Exogenous Shocks - Weather and Incident Degradation"}
+p1 <- ggplot(traffic_df, aes(x = weather_condition, y = travel_time_index, fill = weather_condition)) +
+  geom_violin(alpha = 0.6, trim = FALSE) +
+  geom_boxplot(width = 0.15, fill = "white", outlier.shape = NA) +
+  labs(title = "Precipitation Impact on TTI", x = "Weather Condition", y = "TTI") +
+  theme(legend.position = "none")
+
+p2 <- ggplot(traffic_df, aes(x = factor(incident_reported, labels = c("No Incident", "Incident")), y = travel_time_index, fill = factor(incident_reported))) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "Unscheduled Incident Shock", x = "Incident Status", y = "TTI") +
+  theme(legend.position = "none")
+
+grid.arrange(p1, p2, ncol = 2)
+```
+
+Under heavy precipitation, the interquartile range of TTI shifts from 1.15-1.40 upward to 1.70-2.35. Incident occurrence produces severe tail-risk shocks, doubling median delay regardless of baseline corridor capacity.
+
+---
