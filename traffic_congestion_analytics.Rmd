@@ -148,3 +148,21 @@ grid.arrange(p1, p2, ncol = 2)
 Under heavy precipitation, the interquartile range of TTI shifts from 1.15-1.40 upward to 1.70-2.35. Incident occurrence produces severe tail-risk shocks, doubling median delay regardless of baseline corridor capacity.
 
 ---
+
+# Diagnostic Analytics: Multiple Linear Regression
+
+To isolate the marginal impact of capacity pressure, weather conditions, incident duration, and road geometry on travel time degradation, we formulate an ordinary least squares (OLS) multiple regression model.
+
+## Model Formulation
+
+$$TTI_i = \beta_0 + \beta_1 (V/C)_i + \beta_2 (V/C)_i^2 + \beta_3 \text{Precip}_i + \beta_4 \text{IncDur}_i + \beta_5 \text{Lanes}_i + \sum_{k} \gamma_k \text{Type}_{ik} + \epsilon_i$$
+
+```{r regression-modeling}
+reg_model <- lm(
+  travel_time_index ~ volume_capacity_ratio +
+    precipitation_mm + incident_duration_min + num_lanes + corridor_type + is_weekend,
+  data = traffic_df
+)
+
+summary(reg_model)
+```
