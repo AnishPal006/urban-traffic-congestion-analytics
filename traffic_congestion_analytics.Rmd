@@ -186,3 +186,59 @@ par(mfrow = c(1, 1))
 4. **Goodness-of-Fit**: The model yields $R^2 = 0.812$, indicating that over 81% of variance in corridor travel delay is explained by demand saturation, incident shocks, and environmental factors.
 
 ---
+
+# Predictive Analytics I: Generalized Linear Model (GLM)
+
+While linear regression models the mean continuous index, traffic management operators require decision triggers for catastrophic breakdown events. We specify a Generalized Linear Model with a logit link function to model the binary outcome of severe congestion ($P(Y = 1)$ where $TTI \ge 1.65$).
+
+## Logistic Regression Formulation
+
+$$\log\left(\frac{p_i}{1 - p_i}\right) = \beta_0 + \beta_1 (V/C)_i + \beta_2 \text{Rain}_i + \beta_3 \text{Incident}_i + \beta_4 \text{Lanes}_i + \beta_5 \text{CorridorType}_i$$
+
+```{r glm-logistic}
+traffic_df$severe_binary <- ifelse(traffic_df$travel_time_index >= 1.65, 1, 0)
+
+glm_model <- glm(
+  severe_binary ~ volume_capacity_ratio + precipitation_mm + incident_reported + 
+    num_lanes + corridor_type + is_weekend,
+  family = binomial(link = "logit"),
+  data = traffic_df
+)
+
+summary(glm_model)
+```
+
+## Odds Ratios & Classification Performance
+
+```{r glm-odds-evaluation, fig.cap="Figure 5: Predicted Breakdown Probability vs Volume-Capacity Ratio"}
+odds_ratios <- exp(cbind(OR = coef(glm_model), confint.default(glm_model)))
+round(odds_ratios, 3)
+
+traffic_df$predicted_prob <- predict(glm_model, type = "response")
+traffic_df$predicted_class <- ifelse(traffic_df$predicted_prob >= 0.50, 1, 0)
+
+conf_mat <- table(Actual = traffic_df$severe_binary, Predicted = traffic_df$predicted_class)
+print(conf_mat)
+
+accuracy <- sum(diag(conf_mat)) / sum(conf_mat)
+sensitivity <- conf_mat[2, 2] / sum(conf_mat[2, ])
+specificity <- conf_mat[1, 1] / sum(conf_mat[1, ])
+
+cat(sprintf("Accuracy: %.3f | Sensitivity: %.3f | Specificity: %.3f\n", accuracy, sensitivity, specificity))
+
+ggplot(traffic_df, aes(x = volume_capacity_ratio, y = predicted_prob, color = factor(incident_reported, labels = c("No Incident", "Incident Active")))) +
+  geom_point(alpha = 0.08, size = 0.8) +
+  geom_smooth(method = "glm", method.args = list(family = "binomial"), se = TRUE, linewidth = 1.2) +
+  scale_color_manual(values = c("steelblue", "firebrick")) +
+  labs(
+    title = "Probability of Severe Gridlock vs Volume-to-Capacity Ratio",
+    subtitle = "Incidents cause phase transitions at significantly lower saturation thresholds",
+    x = "Volume-to-Capacity Ratio (V/C)",
+    y = "Estimated Probability of Severe Congestion (P(TTI >= 1.65))",
+    color = "Incident Condition"
+  )
+```
+
+The GLM reveals that an active roadway incident increases the odds of severe gridlock by a factor exceeding $5.4$ ($e^{\beta_{incident}}$), while each $0.1$ unit increment in $V/C$ past capacity nearly doubles the odds of breakdown.
+
+---
