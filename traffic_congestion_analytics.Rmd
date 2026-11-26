@@ -41,6 +41,23 @@ Urban traffic congestion represents a substantial economic and environmental dra
 
 Under the course framework of **DSC3132: Business Analytics**, this project investigates corridor-level congestion dynamics across a multi-corridor metropolitan arterial network observed continuously at hourly resolution across two months (August - September 2026, encompassing 14,400 corridor-hour observations).
 
+## Response to Initial Project Directives (Instruction Point 4)
+
+In accordance with the foundational project instructions for **Theme CTY-04 (Urban Traffic Congestion Analytics)**:
+
+- **a. Type of Analytics Initially Investigated**: **Descriptive & Diagnostic Analytics**. We first investigate descriptive metrics to establish baseline diurnal speed and delay distributions, followed immediately by diagnostic econometrics to isolate the quantitative drivers of travel time degradation.
+- **b. Specific Framed Research Questions**:
+  1. *Descriptive Question*: How do corridor travel speeds and Travel Time Index (TTI) vary across diurnal commute windows (morning peak 08:00–10:00 vs evening peak 17:00–20:00 vs off-peak) across distinct metropolitan corridor types (radial arterials vs core CBD links)?
+  2. *Diagnostic Question*: To what extent do structural capacity saturation (volume-to-capacity ratio /C$) versus exogenous stochastic shocks (monsoon precipitation, unscheduled incident clearance duration) explain travel time degradation, and at what saturation threshold does delay escalate non-linearly?
+- **c. Datasets Required**:
+  1. Hourly arterial traffic probe/sensor data: Observed vehicle speeds (km/h), volume counts (vph), corridor design capacities, and calculated Travel Time Index (TTI) across 10 primary metropolitan corridors over a continuous 60-day observation window (14,400 hourly records).
+  2. Meteorological data: Hourly rainfall measurements (precipitation in mm) to capture weather attenuation shocks.
+  3. Incident logs: Verification of road incidents, obstruction duration (minutes), and clearance status.
+- **d. Plan to Access the Datasets**:
+  - Collate sensor feeds from municipal intelligent transportation systems (ITS) and loop counters along key urban arterial corridors.
+  - Synchronize weather telemetry with regional automated weather station (AWS) records.
+  - Combine and clean into a unified tidy dataset schema (data/urban_traffic_corridors.csv) maintained in this reproducible GitHub repository.
+
 ## Four Types of Analytics Applied
 
 This study systematically applies the four analytics paradigms established in the course:
